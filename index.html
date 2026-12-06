@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlowBoard - Project Management Tool</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav id="navbar"></nav>
+
+  <div class="workspace">
+    <!-- Left Sidebar: Group Projects & Team -->
+    <aside class="sidebar">
+      <div class="glass">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h3 style="font-size:14.5px;">Group Projects</h3>
+          <button class="btn btn-primary" style="padding:5px 10px;font-size:12px;" onclick="openModal('project-modal')">+ New</button>
+        </div>
+        <div id="project-list"></div>
+      </div>
+
+      <div class="glass">
+        <h3 style="font-size:14.5px;margin-bottom:10px;">Project Team</h3>
+        <div id="team-list"></div>
+      </div>
+    </aside>
+
+    <!-- Main Project Board -->
+    <main>
+      <div class="glass board-head" id="board-header"></div>
+
+      <div class="filter-bar">
+        <div class="pills">
+          <button id="f-all" class="pill active" onclick="setFilter('all')">All Tasks</button>
+          <button id="f-mine" class="pill" onclick="setFilter('mine')">Assigned to Me</button>
+          <button id="f-high" class="pill" onclick="setFilter('high')">🔥 High Priority</button>
+        </div>
+        <span style="font-size:12px;color:#94a3b8;">Tip: Drag cards or use ← → to move status</span>
+      </div>
+
+      <div class="kanban" id="kanban-board"></div>
+    </main>
+  </div>
+
+  <!-- Modal 1: Create Group Project -->
+  <div class="modal-backdrop" id="project-modal" onclick="if(event.target===this)closeModal('project-modal')">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Create Group Project</h3>
+        <button class="mini-btn" onclick="closeModal('project-modal')">✕</button>
+      </div>
+      <form onsubmit="createProject(event)">
+        <div class="field"><label>Project Name</label><input id="p-name" required placeholder="e.g., AI Analytics Portal"></div>
+        <div class="field"><label>Description</label><textarea id="p-desc" rows="2" required placeholder="Short project goal..."></textarea></div>
+        <div class="field">
+          <label>Board Accent Color</label>
+          <select id="p-color">
+            <option value="#38bdf8">Sky Blue</option>
+            <option value="#a855f7">Violet Purple</option>
+            <option value="#10b981">Emerald Green</option>
+            <option value="#f97316">Sunset Orange</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Add Team Members</label>
+          <div class="check-grid" id="member-checkboxes"></div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">Create Project</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 2: Create Task -->
+  <div class="modal-backdrop" id="task-modal" onclick="if(event.target===this)closeModal('task-modal')">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Add New Task Card</h3>
+        <button class="mini-btn" onclick="closeModal('task-modal')">✕</button>
+      </div>
+      <form onsubmit="createTask(event)">
+        <div class="field"><label>Task Title</label><input id="t-title" required placeholder="e.g., Integrate REST API endpoints"></div>
+        <div class="field"><label>Description</label><textarea id="t-desc" rows="2" placeholder="Task details & acceptance criteria..."></textarea></div>
+        <div class="two-col">
+          <div class="field">
+            <label>Assign To</label>
+            <select id="t-assignee"></select>
+          </div>
+          <div class="field">
+            <label>Priority</label>
+            <select id="t-priority">
+              <option value="High">High</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="Low">Low</option>
+            </select>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label>Initial Column</label>
+            <select id="t-status">
+              <option value="todo">To Do</option>
+              <option value="inprogress">In Progress</option>
+              <option value="review">In Review</option>
+              <option value="done">Done</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Due Date</label>
+            <input type="date" id="t-due" value="2026-12-15" required>
+          </div>
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:6px;">Create & Assign Task</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 3: Task Details & Comments -->
+  <div class="modal-backdrop" id="detail-modal" onclick="if(event.target===this)closeModal('detail-modal')">
+    <div class="modal" id="detail-content"></div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    renderNav(true);
+    let activeProjectId = localStorage.getItem("fb_active_proj") || getProjects()[0].id;
+    let activeFilter = "all";
+    let draggedTaskId = null;
+
+    function selectProject(id) {
+      activeProjectId = id;
+      localStorage.setItem("fb_active_proj", id);
+      renderBoard();
+    }
+
+    function setFilter(f) {
+      activeFilter = f;
+      ["all", "mine", "high"].forEach(k => {
+        document.getElementById("f-" + k).className = k === f ? "pill active" : "pill";
+      });
+      renderBoard();
+    }
+
+    function openModal(id) {
+      if (!requireAuth()) return;
+      if (id === "project-modal") {
+        const me = getCurrentUser();
+        document.getElementById("member-checkboxes").innerHTML = getUsers().map(u => `
+          <label class="check-chip">
+            <input type="checkbox" name="pmem" value="${u.id}" ${u.id === me.id ? "checked disabled" : "checked"}>
+            <span>${u.avatar} ${esc(u.name.split(" ")[0])}</span>
+          </label>`).join("");
+      }
+      if (id === "task-modal") {
+        const proj = getProjects().find(p => p.id === activeProjectId);
+        const members = getUsers().filter(u => proj.members.includes(u.id));
+        document.getElementById("t-assignee").innerHTML = members.map(u =>
+          `<option value="${u.id}">${esc(u.name)} (${esc(u.role)})</option>`
+        ).join("");
+      }
+      document.getElementById(id).classList.add("open");
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove("open");
+    }
+
+    function createProject(e) {
+      e.preventDefault();
+      const me = requireAuth();
+      if (!me) return;
+      const checked = Array.from(document.querySelectorAll('input[name="pmem"]:checked')).map(c => c.value);
+      if (!checked.includes(me.id)) checked.push(me.id);
+      const newProj = {
+        id: "p" + Date.now(),
+        name: document.getElementById("p-name").value.trim(),
+        desc: document.getElementById("p-desc").value.trim(),
+        color: document.getElementById("p-color").value,
+        members: checked
+      };
+      const projects = getProjects();
+      projects.push(newProj);
+      saveProjects(projects);
+      activeProjectId = newProj.id;
+      localStorage.setItem("fb_active_proj", newProj.id);
+      pushNotif(`${me.name} created group project '${newProj.name}'`);
+      e.target.reset();
+      closeModal("project-modal");
+      showToast("Group project created!");
+      renderBoard();
+    }
+
+    function createTask(e) {
+      e.preventDefault();
+      const me = requireAuth();
+      if (!me) return;
+      const assigneeId = document.getElementById("t-assignee").value;
+      const assignee = getUsers().find(u => u.id === assigneeId);
+      const title = document.getElementById("t-title").value.trim();
+      const tasks = getTasks();
+      tasks.unshift({
+        id: Date.now(),
+        projectId: activeProjectId,
+        title,
+        desc: document.getElementById("t-desc").value.trim() || "No additional notes provided.",
+        status: document.getElementById("t-status").value,
+        priority: document.getElementById("t-priority").value,
+        assignee: assigneeId,
+        due: document.getElementById("t-due").value,
+        comments: []
+      });
+      saveTasks(tasks);
+      pushNotif(`${me.name} assigned '${title}' to ${assignee ? assignee.name : "team"}`);
+      e.target.reset();
+      closeModal("task-modal");
+      showToast("Task assigned!");
+      renderBoard();
+    }
+
+    function moveTask(taskId, newStatus) {
+      const me = requireAuth();
+      if (!me) return;
+      const tasks = getTasks();
+      const t = tasks.find(x => x.id === taskId);
+      if (!t || t.status === newStatus) return;
+      t.status = newStatus;
+      saveTasks(tasks);
+      const col = COLUMNS.find(c => c.id === newStatus);
+      pushNotif(`${me.name} moved '${t.title}' to ${col ? col.title.replace(/^[^\s]+\s/, "") : newStatus}`);
+      showToast("Status updated!");
+      renderBoard();
+    }
+
+    function stepStatus(taskId, dir) {
+      const t = getTasks().find(x => x.id === taskId);
+      if (!t) return;
+      const idx = COLUMNS.findIndex(c => c.id === t.status);
+      const next = COLUMNS[idx + dir];
+      if (next) moveTask(taskId, next.id);
+    }
+
+    function dragTask(e, id) { draggedTaskId = id; }
+    function dropTask(e, status) {
+      e.preventDefault();
+      e.currentTarget.classList.remove("drag-over");
+      if (draggedTaskId) { moveTask(draggedTaskId, status); draggedTaskId = null; }
+    }
+
+    function updateTaskField(taskId, field, val) {
+      const me = requireAuth();
+      if (!me) return;
+      const tasks = getTasks();
+      const t = tasks.find(x => x.id === taskId);
+      if (!t) return;
+      t[field] = val;
+      saveTasks(tasks);
+      if (field === "assignee") {
+        const u = getUsers().find(x => x.id === val);
+        pushNotif(`${me.name} reassigned '${t.title}' to ${u ? u.name : "member"}`);
+      }
+      showToast("Task updated!");
+      renderBoard();
+      openTaskDetail(taskId);
+    }
+
+    function addTaskComment(e, taskId) {
+      e.preventDefault();
+      const me = requireAuth();
+      if (!me) return;
+      const input = document.getElementById("modal-comment-input");
+      const text = input.value.trim();
+      if (!text) return;
+      const tasks = getTasks();
+      const t = tasks.find(x => x.id === taskId);
+      if (!t) return;
+      t.comments.push({ user: me.name, text, time: "Just now" });
+      saveTasks(tasks);
+      pushNotif(`${me.name} commented on '${t.title}'`);
+      renderBoard();
+      openTaskDetail(taskId);
+    }
+
+    function deleteTask(taskId) {
+      const me = requireAuth();
+      if (!me) return;
+      saveTasks(getTasks().filter(t => t.id !== taskId));
+      closeModal("detail-modal");
+      showToast("Task deleted");
+      renderBoard();
+    }
+
+    function openTaskDetail(taskId) {
+      const t = getTasks().find(x => x.id === taskId);
+      if (!t) return;
+      const users = getUsers();
+      const proj = getProjects().find(p => p.id === t.projectId);
+      const members = users.filter(u => proj.members.includes(u.id));
+
+      document.getElementById("detail-content").innerHTML = `
+        <div class="modal-head">
+          <span class="prio prio-${t.priority}">${t.priority} Priority</span>
+          <button class="mini-btn" onclick="closeModal('detail-modal')">✕</button>
+        </div>
+        <h2 style="font-size:19px;margin-bottom:8px;">${esc(t.title)}</h2>
+        <p style="color:#94a3b8;font-size:13.5px;line-height:1.5;margin-bottom:16px;">${esc(t.desc)}</p>
+        <div class="two-col" style="margin-bottom:14px;">
+          <div class="field">
+            <label>Assignee</label>
+            <select onchange="updateTaskField(${t.id}, 'assignee', this.value)">
+              ${members.map(u => `<option value="${u.id}" ${u.id === t.assignee ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="field">
+            <label>Board Status</label>
+            <select onchange="updateTaskField(${t.id}, 'status', this.value)">
+              ${COLUMNS.map(c => `<option value="${c.id}" ${c.id === t.status ? "selected" : ""}>${c.title}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:#94a3b8;padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,0.08);">
+          <span>📅 Due: <strong style="color:#e2e8f0;">${esc(t.due)}</strong></span>
+          <button class="btn btn-danger" style="padding:5px 11px;font-size:12px;" onclick="deleteTask(${t.id})">Delete Task</button>
+        </div>
+        <h4 style="margin-top:14px;font-size:14px;">Team Discussion (${t.comments.length})</h4>
+        <div class="comment-list">
+          ${t.comments.length ? t.comments.map(c => `
+            <div class="comment-box">
+              <div style="display:flex;justify-content:space-between;margin-bottom:3px;">
+                <strong style="color:#38bdf8;">${esc(c.user)}</strong>
+                <span style="font-size:11px;color:#64748b;">${esc(c.time)}</span>
+              </div>
+              <div style="color:#e2e8f0;">${esc(c.text)}</div>
+            </div>`).join("") : `<div style="color:#64748b;font-size:12.5px;padding:10px 0;">No comments yet. Start the discussion below!</div>`}
+        </div>
+        <form onsubmit="addTaskComment(event, ${t.id})" style="display:flex;gap:8px;margin-top:8px;">
+          <input id="modal-comment-input" placeholder="Write an update or mention teammate..." required>
+          <button type="submit" class="btn btn-primary">Send</button>
+        </form>`;
+      document.getElementById("detail-modal").classList.add("open");
+    }
+
+    function renderBoard() {
+      const me = getCurrentUser();
+      const users = getUsers();
+      const projects = getProjects();
+      const proj = projects.find(p => p.id === activeProjectId) || projects[0];
+      activeProjectId = proj.id;
+
+      // Update notification badge without clearing search input
+      const navRight = document.querySelector(".nav-right");
+      const searchVal = document.getElementById("task-search") ? document.getElementById("task-search").value : "";
+      renderNav(true);
+      if (document.getElementById("task-search")) document.getElementById("task-search").value = searchVal;
+
+      // Sidebar Projects
+      document.getElementById("project-list").innerHTML = projects.map(p => `
+        <div class="proj-item ${p.id === proj.id ? "active" : ""}" onclick="selectProject('${p.id}')">
+          <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+            <span class="proj-dot" style="background:${p.color}"></span>
+            <strong style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.name)}</strong>
+          </div>
+          <span style="font-size:11px;color:#94a3b8;">${p.members.length}👥</span>
+        </div>`).join("");
+
+      // Sidebar Team
+      const members = users.filter(u => proj.members.includes(u.id));
+      document.getElementById("team-list").innerHTML = members.map(u => `
+        <div class="member-row">
+          <div class="avatar" style="background:${u.bg}">${u.avatar}</div>
+          <div>
+            <div style="font-weight:600;">${esc(u.name)}</div>
+            <div style="font-size:11px;color:#94a3b8;">${esc(u.role)}</div>
+          </div>
+        </div>`).join("");
+
+      // Project Tasks & Progress
+      const projTasks = getTasks().filter(t => t.projectId === proj.id);
+      const doneCount = projTasks.filter(t => t.status === "done").length;
+      const pct = projTasks.length ? Math.round((doneCount / projTasks.length) * 100) : 0;
+
+      document.getElementById("board-header").innerHTML = `
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:4px;">
+            <span class="proj-dot" style="width:12px;height:12px;background:${proj.color}"></span>
+            <h2 style="font-size:20px;">${esc(proj.name)}</h2>
+          </div>
+          <p style="color:#94a3b8;font-size:13px;">${esc(proj.desc)}</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+          <div class="progress-wrap">
+            <div style="display:flex;justify-content:space-between;font-size:12px;">
+              <span style="color:#94a3b8;">Completion</span>
+              <strong style="color:#38bdf8;">${pct}% (${doneCount}/${projTasks.length})</strong>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+          </div>
+          <button class="btn btn-primary" onclick="openModal('task-modal')">+ Add Task</button>
+        </div>`;
+
+      // Filter Tasks
+      const q = searchVal.trim().toLowerCase();
+      let filtered = projTasks;
+      if (activeFilter === "mine" && me) filtered = filtered.filter(t => t.assignee === me.id);
+      if (activeFilter === "high") filtered = filtered.filter(t => t.priority === "High");
+      if (q) filtered = filtered.filter(t => t.title.toLowerCase().includes(q) || t.desc.toLowerCase().includes(q));
+
+      // Render 4 Columns
+      document.getElementById("kanban-board").innerHTML = COLUMNS.map((col, cIdx) => {
+        const colTasks = filtered.filter(t => t.status === col.id);
+        return `
+          <div class="col" ondragover="event.preventDefault();this.classList.add('drag-over')" ondragleave="this.classList.remove('drag-over')" ondrop="dropTask(event,'${col.id}')">
+            <div class="col-head">
+              <span style="color:${col.color}">${col.title}</span>
+              <span class="col-count">${colTasks.length}</span>
+            </div>
+            ${colTasks.length ? colTasks.map(t => {
+              const a = users.find(u => u.id === t.assignee) || DEFAULT_USERS[0];
+              return `
+                <div class="task-card" draggable="true" ondragstart="dragTask(event,${t.id})" onclick="openTaskDetail(${t.id})">
+                  <span class="prio prio-${t.priority}">${t.priority}</span>
+                  <div class="task-title">${esc(t.title)}</div>
+                  <div class="task-desc">${esc(t.desc)}</div>
+                  <div class="task-foot">
+                    <div style="display:flex;align-items:center;gap:6px;">
+                      <span class="avatar" style="width:24px;height:24px;font-size:12px;background:${a.bg}" title="${esc(a.name)}">${a.avatar}</span>
+                      <span>${esc(a.name.split(" ")[0])}</span>
+                      <span>• 💬 ${t.comments.length}</span>
+                    </div>
+                    <div class="move-btns" onclick="event.stopPropagation()">
+                      ${cIdx > 0 ? `<button class="mini-btn" title="Move Back" onclick="stepStatus(${t.id},-1)">←</button>` : ""}
+                      ${cIdx < COLUMNS.length - 1 ? `<button class="mini-btn" title="Move Forward" onclick="stepStatus(${t.id},1)">→</button>` : ""}
+                    </div>
+                  </div>
+                </div>`;
+            }).join("") : `<div style="text-align:center;color:#475569;font-size:12.5px;padding:28px 10px;border:1px dashed rgba(255,255,255,0.07);border-radius:12px;">Drop task here</div>`}
+          </div>`;
+      }).join("");
+    }
+    renderBoard();
+  </script>
+</body>
+</html>

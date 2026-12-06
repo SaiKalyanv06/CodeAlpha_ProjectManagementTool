@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In - FlowBoard</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav id="navbar"></nav>
+  <div style="padding:0 18px;">
+    <div class="glass auth-box">
+      <div style="text-align:center;margin-bottom:20px;">
+        <div class="logo" style="font-size:26px;">❖ FlowBoard</div>
+        <p style="color:#94a3b8;font-size:13px;margin-top:4px;">Collaborative Project & Task Workspace</p>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:18px;">
+        <button id="t-login" class="btn btn-primary" style="flex:1;" onclick="setMode('login')">Sign In</button>
+        <button id="t-reg" class="btn btn-outline" style="flex:1;" onclick="setMode('register')">Create Account</button>
+      </div>
+      <form onsubmit="handleAuth(event)">
+        <div class="field" id="name-wrap" style="display:none;"><label>Full Name</label><input type="text" id="name" placeholder="Sai Kalyan"></div>
+        <div class="field" id="role-wrap" style="display:none;"><label>Role</label><input type="text" id="role" placeholder="Full Stack Developer"></div>
+        <div class="field"><label>Email</label><input type="email" id="email" required placeholder="sai@demo.com"></div>
+        <div class="field"><label>Password</label><input type="password" id="pass" required placeholder="1234"></div>
+        <p id="err" style="color:#f87171;font-size:13px;margin-bottom:12px;"></p>
+        <button type="submit" id="submit-btn" class="btn btn-primary" style="width:100%;">Sign In</button>
+      </form>
+      <div style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,0.08);">
+        <button class="btn btn-outline" style="width:100%;" onclick="demoLogin()">⚡ 1-Click Demo Sign In (Sai Kalyan)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script>
+    renderNav(false);
+    let mode = "login";
+    function setMode(m) {
+      mode = m;
+      document.getElementById("name-wrap").style.display = m === "register" ? "block" : "none";
+      document.getElementById("role-wrap").style.display = m === "register" ? "block" : "none";
+      document.getElementById("name").required = m === "register";
+      document.getElementById("submit-btn").textContent = m === "register" ? "Create Account" : "Sign In";
+      document.getElementById("t-login").className = m === "login" ? "btn btn-primary" : "btn btn-outline";
+      document.getElementById("t-reg").className = m === "register" ? "btn btn-primary" : "btn btn-outline";
+      document.getElementById("err").textContent = "";
+    }
+    function demoLogin() {
+      localStorage.setItem("fb_current", "u1");
+      location.href = "index.html";
+    }
+    function handleAuth(e) {
+      e.preventDefault();
+      const email = document.getElementById("email").value.trim().toLowerCase();
+      const pass = document.getElementById("pass").value;
+      const users = getUsers();
+      if (mode === "register") {
+        if (users.find(u => u.email === email)) { document.getElementById("err").textContent = "Email already registered."; return; }
+        const newUser = {
+          id: "u" + Date.now(),
+          name: document.getElementById("name").value.trim(),
+          role: document.getElementById("role").value.trim() || "Developer",
+          email,
+          pass,
+          avatar: "🚀",
+          bg: "linear-gradient(135deg,#0284c7,#7c3aed)"
+        };
+        users.push(newUser);
+        saveUsers(users);
+        localStorage.setItem("fb_current", newUser.id);
+        location.href = "index.html";
+      } else {
+        const user = users.find(u => u.email === email && u.pass === pass);
+        if (!user) { document.getElementById("err").textContent = "Invalid credentials. Use 1-Click Demo Sign In or Create Account."; return; }
+        localStorage.setItem("fb_current", user.id);
+        location.href = "index.html";
+      }
+    }
+  </script>
+</body>
+</html>
